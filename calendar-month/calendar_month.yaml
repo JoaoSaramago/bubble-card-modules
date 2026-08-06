@@ -1,0 +1,790 @@
+calendar_month:
+  name: Calendar Month
+  version: v1.0.0
+  creator: "JoaoSaramago"
+  supported:
+    - button
+  description: |
+    Square month-view calendar card: month + year header, weekday row, and a
+    responsive day grid. Days with events show small coloured dots, one per
+    calendar.
+    <br><br>
+    Create a new Button card, pick one or more calendar entities below and
+    (optionally) a colour per calendar in the same order. Events are read
+    straight from the Home Assistant calendar API, so the entity you put on
+    the card itself is irrelevant — use any entity you like.
+    <br><br>
+    <code-block><pre>
+    calendar_month:
+        calendars:
+          - calendar.family
+          - calendar.aniversarios
+        colors: '#4caf50, #03a9f4'
+        card_layout: square
+        first_weekday: auto
+        show_nav: true
+        max_dots: 4
+        text_scale: 1
+        today_color: '#e91e63'
+        show_adjacent_days: false
+    </pre></code-block>
+  code: |-
+    .bubble-container::before {
+      display: none;
+    }
+
+    .bubble-container.bc-cal-card {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      contain: layout style paint;
+      container-type: inline-size;
+      container-name: bc-cal;
+    }
+
+    .bubble-container.bc-cal-card.bc-square-card {
+      aspect-ratio: 1 / 1 !important;
+      height: 100% !important;
+    }
+
+    .bc-cal-card .bubble-sub-button-container {
+      align-self: flex-start !important;
+    }
+
+    .bubble-wrapper.bc-cal-fixed-top {
+      align-items: flex-start !important;
+    }
+
+    .bubble-wrapper.bc-cal-fixed-top .bubble-content-container {
+      display: flex;
+      align-items: center;
+      align-self: flex-start;
+      overflow: hidden;
+      flex-grow: 1;
+      margin: 15px 0 0 4px;
+    }
+
+    /* Anchored to .bubble-container (the element that carries the square
+       aspect-ratio), not to .bubble-wrapper — the wrapper only wraps the
+       icon/name row and never spans the full card height. */
+    .bc-cal {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      padding: 15px;
+      pointer-events: none;
+      contain: layout style;
+      --bc-cal-weeks: 6;
+      --bc-cal-scale: 1;
+    }
+
+    /* The UA sheet's [hidden] { display: none } loses to any author class rule
+       below, so el.hidden = true would leave the element laid out. */
+    .bc-cal [hidden] {
+      display: none !important;
+    }
+
+    .bc-cal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2cqw;
+      flex-shrink: 0;
+      margin-bottom: 7px;
+    }
+
+    /* capitalize would also uppercase "de" in "julho de 2026" */
+    .bc-cal-title {
+      margin-left: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.25;
+      color: var(--primary-text-color);
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .bc-cal-nav {
+      display: flex;
+      gap: 1.2cqw;
+      flex-shrink: 0;
+      pointer-events: auto;
+    }
+
+    .bc-cal-nav.bc-cal-hidden {
+      display: none;
+    }
+
+    .bc-cal-nav button {
+      all: unset;
+      box-sizing: border-box;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: clamp(20px, 8cqw, 32px);
+      height: clamp(20px, 8cqw, 32px);
+      border-radius: 50%;
+      color: var(--secondary-text-color);
+      background: var(--divider-color, rgba(127, 127, 127, .25));
+      transition: background .2s ease;
+    }
+
+    .bc-cal-nav button:hover {
+      background: color-mix(in srgb, var(--primary-text-color) 18%, transparent);
+    }
+
+    .bc-cal-nav button svg {
+      width: 68%;
+      height: 68%;
+      fill: currentColor;
+      pointer-events: none;
+    }
+
+    .bc-cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      text-align: center;
+      font-size: calc(clamp(11px, 4.8cqw, 19px) * var(--bc-cal-scale));
+      font-weight: 600;
+      line-height: 1.7;
+      text-transform: uppercase;
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+      margin-bottom: 0.6cqw;
+    }
+
+    .bc-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      grid-template-rows: repeat(var(--bc-cal-weeks), 1fr);
+      flex: 1 1 0;
+      min-height: 0;
+      animation: bc-cal-fade .25s ease;
+    }
+
+    .bc-cal-grid.bc-cal-no-anim {
+      animation: none;
+    }
+
+    @keyframes bc-cal-fade {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    .bc-cal-day {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      min-width: 0;
+    }
+
+    .bc-cal-num {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: clamp(19px, 8.4cqw, 32px);
+      height: clamp(19px, 8.4cqw, 32px);
+      border-radius: 50%;
+      font-size: calc(clamp(11px, 4.8cqw, 19px) * var(--bc-cal-scale));
+      line-height: 1;
+      color: var(--primary-text-color);
+      box-sizing: border-box;
+    }
+
+    .bc-cal-day.bc-cal-other .bc-cal-num {
+      opacity: .32;
+    }
+
+    .bc-cal-day.bc-cal-weekend .bc-cal-num {
+      color: var(--secondary-text-color);
+      opacity: .75;
+    }
+
+    .bc-cal-day.bc-cal-today .bc-cal-num {
+      background: var(--bc-cal-today-bg, #f44336);
+      color: var(--bc-cal-today-fg, #ffffff);
+      font-weight: 700;
+      opacity: 1;
+    }
+
+    /* Absolutely positioned so an event day's dot row never shifts the
+       number off-centre in cells that have no dots. */
+    .bc-cal-dots {
+      position: absolute;
+      top: 80%;
+      left: 50%;
+      transform: translateX(-50%);
+      margin-top: clamp(1px, 0.6cqw, 3px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(2px, 0.8cqw, 4px);
+      height: clamp(4px, 2cqw, 8px);
+    }
+
+    .bc-cal-dot {
+      width: clamp(3px, 1.6cqw, 6px);
+      height: clamp(3px, 1.6cqw, 6px);
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .bc-cal-empty {
+      flex: 1 1 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0 6cqw;
+      font-size: clamp(11px, 3.8cqw, 15px);
+      color: var(--secondary-text-color);
+    }
+
+    ${(() => {
+      const cfg = this.config.calendar_month || {};
+      const cardLayout = cfg.card_layout || 'default';
+      const animOn = !cfg.disable_animations;
+      const showNav = cfg.show_nav !== false;
+      const maxDots = Math.max(1, Math.min(6, Number(cfg.max_dots) || 4));
+      const textScale = Math.max(0.6, Math.min(1.6, Number(cfg.text_scale) || 1));
+      const todayColor = String(cfg.today_color || '').trim();
+      const todayTextColor = String(cfg.today_text_color || '').trim();
+      const showAdjacent = cfg.show_adjacent_days === true;
+
+      const moduleMem = window.__bcCalMonth = window.__bcCalMonth || {};
+      const hostStateMap = moduleMem.hostStateMap || (moduleMem.hostStateMap = new WeakMap());
+      const fetchMem = moduleMem.fetch || (moduleMem.fetch = {});
+
+      // Created once for the lifetime of the module — never recreated on re-render
+      const palette = moduleMem.palette || (moduleMem.palette = [
+        'var(--success-color, #4caf50)',
+        'var(--info-color, #039be5)',
+        'var(--warning-color, #ff9800)',
+        'var(--error-color, #f44336)',
+        '#9c27b0',
+        '#00bcd4',
+        '#8bc34a',
+        '#795548'
+      ]);
+      const weekdayIndex = moduleMem.weekdayIndex || (moduleMem.weekdayIndex = {
+        sunday: 0, monday: 1, tuesday: 2, wednesday: 3,
+        thursday: 4, friday: 5, saturday: 6
+      });
+
+      const ha = (typeof hass !== 'undefined' && hass) ? hass : this?.hass;
+      if (!ha) return;
+
+      const getHostState = target => {
+        if (!target) return null;
+        let record = hostStateMap.get(target);
+        if (!record) {
+          record = { offset: 0 };
+          hostStateMap.set(target, record);
+        }
+        return record;
+      };
+
+      const pruneMemStore = (store, cap = 8) => {
+        const entries = Object.entries(store);
+        if (entries.length <= cap) return;
+        entries
+          .sort((a, b) => ((a[1]?.ts ?? 0) - (b[1]?.ts ?? 0)))
+          .slice(0, entries.length - cap)
+          .forEach(([key]) => { delete store[key]; });
+      };
+
+      const toList = value => {
+        if (Array.isArray(value)) return value.map(v => String(v).trim()).filter(Boolean);
+        return String(value || '').split(',').map(v => v.trim()).filter(Boolean);
+      };
+
+      // Cache this.elements once per render call
+      const elements = this?.elements;
+      const wrapper = elements?.cardWrapper || card;
+      const container =
+        elements?.cardContainer ||
+        wrapper?.closest?.('.bubble-container') ||
+        wrapper;
+      if (!container) return;
+
+      // hostState keys off the container, since that is what we render into
+      const hostState = getHostState(container);
+
+      container.classList.add('bc-cal-card');
+      if (cardLayout === 'square') {
+        container.classList.add('bc-square-card');
+      } else {
+        container.classList.remove('bc-square-card');
+      }
+      wrapper?.classList?.add('bc-cal-fixed-top');
+
+      try {
+        const pos = getComputedStyle(container).position;
+        if (!pos || pos === 'static') container.style.position = 'relative';
+      } catch {}
+
+      const calendars = toList(cfg.calendars).filter(id => id.startsWith('calendar.'));
+      const userColors = toList(cfg.colors);
+      const colorFor = idx => userColors[idx] || palette[idx % palette.length];
+
+      // Intl.Locale('pt') maximises to pt-BR (Sunday-first). Pin the region
+      // from the HA config so pt-PT resolves to a Monday-first week.
+      const baseLang = ha.locale?.language || ha.language || navigator.language || 'en';
+      const country = ha.config?.country;
+      const lang = (baseLang.includes('-') || !country) ? baseLang : `${baseLang}-${country}`;
+
+      let firstDay;
+      const cfgFirst = cfg.first_weekday || 'auto';
+      if (cfgFirst !== 'auto' && weekdayIndex[cfgFirst] != null) {
+        firstDay = weekdayIndex[cfgFirst];
+      } else if (weekdayIndex[ha.locale?.first_weekday] != null) {
+        firstDay = weekdayIndex[ha.locale.first_weekday];
+      } else {
+        try {
+          const loc = new Intl.Locale(lang);
+          const info = typeof loc.getWeekInfo === 'function' ? loc.getWeekInfo() : loc.weekInfo;
+          firstDay = info?.firstDay === 7 ? 0 : (info?.firstDay ?? 1);
+        } catch { firstDay = 1; }
+      }
+
+      const cleanupHostResources = () => {
+        if (!hostState) return;
+        if (hostState.resizeObserver) {
+          try { hostState.resizeObserver.disconnect(); } catch {}
+          hostState.resizeObserver = null;
+        }
+        if (hostState.parentObserver) {
+          hostState.parentObserver.disconnect();
+          hostState.parentObserver = null;
+        }
+        hostState.parentNode = null;
+        if (hostState.detachTimeout) {
+          clearTimeout(hostState.detachTimeout);
+          hostState.detachTimeout = null;
+        }
+        hostState.domRefs = null;
+        hostState.headerElms = null;
+        hostState.cells = null;
+        hostState.redraw = null;
+      };
+
+      const scheduleDetachPoll = () => {
+        if (!hostState || hostState.detachTimeout) return;
+        hostState.detachTimeout = setTimeout(() => {
+          hostState.detachTimeout = null;
+          if (!container?.isConnected) {
+            cleanupHostResources();
+            return;
+          }
+          scheduleDetachPoll();
+        }, 60000);
+      };
+
+      const watchHostParent = () => {
+        if (!hostState || !container?.parentNode) return;
+        if (hostState.parentObserver && hostState.parentNode === container.parentNode) return;
+        if (hostState.parentObserver) {
+          hostState.parentObserver.disconnect();
+          hostState.parentObserver = null;
+        }
+        hostState.parentNode = container.parentNode;
+        const mo = new MutationObserver(records => {
+          if (!container?.isConnected) {
+            cleanupHostResources();
+            return;
+          }
+          for (const record of records) {
+            for (const removed of record.removedNodes) {
+              if (removed === container) {
+                cleanupHostResources();
+                return;
+              }
+            }
+          }
+        });
+        mo.observe(container.parentNode, { childList: true });
+        hostState.parentObserver = mo;
+      };
+
+      watchHostParent();
+      scheduleDetachPoll();
+
+      const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+      const parseDateOnly = value => {
+        const parts = String(value).split('-').map(Number);
+        return new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+      };
+
+      const markEventDays = (days, ev, idx) => {
+        const startRaw = ev?.start?.dateTime || ev?.start?.date || ev?.start;
+        if (!startRaw) return;
+        const endRaw = ev?.end?.dateTime || ev?.end?.date || ev?.end || startRaw;
+        const allDay = !!(ev?.start?.date && !ev?.start?.dateTime);
+
+        let start, end;
+        if (allDay) {
+          start = parseDateOnly(startRaw);
+          end = parseDateOnly(endRaw);
+          end.setDate(end.getDate() - 1); // all-day end is exclusive
+          if (end < start) end = new Date(start);
+        } else {
+          start = new Date(startRaw);
+          end = new Date(endRaw);
+          // an event ending exactly at midnight does not occupy the next day
+          if (end > start && end.getHours() === 0 && end.getMinutes() === 0 && end.getSeconds() === 0) {
+            end = new Date(end.getTime() - 1);
+          }
+        }
+        if (isNaN(start) || isNaN(end)) return;
+
+        const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+        const stop = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+        let guard = 0;
+        while (cursor <= stop && guard++ < 400) {
+          const key = dayKey(cursor);
+          (days[key] || (days[key] = new Set())).add(idx);
+          cursor.setDate(cursor.getDate() + 1);
+        }
+      };
+
+      const loadEvents = async (ids, from, to) => {
+        const days = {};
+        const startISO = encodeURIComponent(from.toISOString());
+        const endISO = encodeURIComponent(to.toISOString());
+        await Promise.all(ids.map(async (id, idx) => {
+          try {
+            const events = await ha.callApi('GET', `calendars/${id}?start=${startISO}&end=${endISO}`);
+            (events || []).forEach(ev => markEventDays(days, ev, idx));
+          } catch {}
+        }));
+        return days;
+      };
+
+      const paintDots = days => {
+        const cells = hostState?.cells;
+        if (!cells) return;
+        for (const cell of cells) {
+          cell.dots.textContent = '';
+          const set = days?.[cell.key];
+          if (!set) continue;
+          Array.from(set).sort((a, b) => a - b).slice(0, maxDots).forEach(idx => {
+            const dot = document.createElement('span');
+            dot.className = 'bc-cal-dot';
+            dot.style.background = colorFor(idx);
+            cell.dots.appendChild(dot);
+          });
+        }
+      };
+
+      // Header elements live in the wrapper; measure them against the container
+      // so the grid starts below whatever icon/name/state the card shows.
+      const positionRoot = () => {
+        const root = hostState?.domRefs?.root;
+        if (!root) return;
+        let headerBottom = 0;
+        try {
+          const containerRect = container.getBoundingClientRect();
+          for (const elm of (hostState.headerElms || [])) {
+            if (elm.offsetParent !== null) {
+              const rect = elm.getBoundingClientRect();
+              const bottom = rect.bottom - containerRect.top;
+              if (rect.height > 0 && bottom > headerBottom) headerBottom = bottom;
+            }
+          }
+        } catch {}
+        root.style.top = headerBottom > 0 ? `${headerBottom + 6}px` : '0px';
+      };
+
+      const draw = () => {
+        const now = new Date();
+        const view = new Date(now.getFullYear(), now.getMonth() + (hostState.offset || 0), 1);
+        const viewYear = view.getFullYear();
+        const viewMonth = view.getMonth();
+
+        const calRev = calendars
+          .map(id => `${id}:${ha.states[id]?.last_updated ?? '-'}`)
+          .join(',');
+        const rev = `${calRev}|${viewYear}-${viewMonth}|${userColors.join(',')}|${firstDay}|${lang}|${maxDots}|${showNav}|${animOn}|${textScale}|${todayColor}|${todayTextColor}|${showAdjacent}`;
+
+        let root = container.querySelector(':scope > .bc-cal');
+        const isStale = hostState.rev !== rev || !root;
+        hostState.rev = rev;
+
+        if (!root) {
+          root = document.createElement('div');
+          root.className = 'bc-cal';
+          root.innerHTML = `
+            <div class="bc-cal-header">
+              <div class="bc-cal-title"></div>
+              <div class="bc-cal-nav">
+                <button class="bc-cal-prev" type="button" aria-label="Previous month">
+                  <svg viewBox="0 0 24 24"><path d="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"/></svg>
+                </button>
+                <button class="bc-cal-next" type="button" aria-label="Next month">
+                  <svg viewBox="0 0 24 24"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="bc-cal-weekdays"></div>
+            <div class="bc-cal-grid"></div>
+            <div class="bc-cal-empty" hidden></div>
+          `;
+          container.appendChild(root);
+
+          const shift = delta => event => {
+            event.stopPropagation();
+            event.preventDefault();
+            hostState.offset = (hostState.offset || 0) + delta;
+            hostState.redraw?.();
+          };
+          root.querySelector('.bc-cal-prev').addEventListener('click', shift(-1));
+          root.querySelector('.bc-cal-next').addEventListener('click', shift(1));
+          root.querySelector('.bc-cal-title').addEventListener('click', event => {
+            event.stopPropagation();
+            event.preventDefault();
+            hostState.offset = 0;
+            hostState.redraw?.();
+          });
+
+          if (hostState && !hostState.resizeObserver) {
+            const ro = new ResizeObserver(() => positionRoot());
+            try { ro.observe(container); } catch {}
+            hostState.resizeObserver = ro;
+          }
+          // Invalidate cached refs after DOM rebuild
+          hostState.domRefs = null;
+          hostState.headerElms = null;
+        }
+
+        // Cache querySelector results in hostState — cleared on DOM rebuild above
+        if (!hostState.domRefs || hostState.domRefs.root !== root) {
+          hostState.domRefs = {
+            root,
+            title: root.querySelector('.bc-cal-title'),
+            nav: root.querySelector('.bc-cal-nav'),
+            weekdays: root.querySelector('.bc-cal-weekdays'),
+            grid: root.querySelector('.bc-cal-grid'),
+            empty: root.querySelector('.bc-cal-empty')
+          };
+        }
+        const { title, nav, weekdays, grid, empty } = hostState.domRefs;
+
+        // Cache header element references for positionRoot (also reused by ResizeObserver closure)
+        if (!hostState.headerElms) {
+          hostState.headerElms = [elements?.iconContainer, elements?.name, elements?.state].filter(Boolean);
+        }
+        requestAnimationFrame(positionRoot);
+
+        if (!isStale) return;
+
+        root.style.setProperty('--bc-cal-scale', textScale);
+        if (todayColor) {
+          root.style.setProperty('--bc-cal-today-bg', todayColor);
+        } else {
+          root.style.removeProperty('--bc-cal-today-bg');
+        }
+        if (todayTextColor) {
+          root.style.setProperty('--bc-cal-today-fg', todayTextColor);
+        } else {
+          root.style.removeProperty('--bc-cal-today-fg');
+        }
+        nav.classList.toggle('bc-cal-hidden', !showNav);
+
+        try {
+          title.textContent = new Intl.DateTimeFormat(lang, { month: 'long' }).format(view);
+        } catch {
+          title.textContent = `${viewMonth + 1}`;
+        }
+
+        if (!calendars.length) {
+          weekdays.hidden = true;
+          grid.hidden = true;
+          empty.hidden = false;
+          empty.textContent = 'No calendar selected';
+          hostState.cells = null;
+          return;
+        }
+        weekdays.hidden = false;
+        grid.hidden = false;
+        empty.hidden = true;
+
+        const weekdayFormat = (() => {
+          try { return new Intl.DateTimeFormat(lang, { weekday: 'short' }); }
+          catch { return null; }
+        })();
+        weekdays.textContent = '';
+        for (let i = 0; i < 7; i++) {
+          // 2024-01-07 was a Sunday — stable reference for weekday names
+          const refDay = new Date(2024, 0, 7 + ((firstDay + i) % 7));
+          const cell = document.createElement('div');
+          cell.textContent = weekdayFormat
+            ? weekdayFormat.format(refDay).replace(/\./g, '').slice(0, 1)
+            : ['S', 'M', 'T', 'W', 'T', 'F', 'S'][(firstDay + i) % 7];
+          weekdays.appendChild(cell);
+        }
+
+        const lead = (new Date(viewYear, viewMonth, 1).getDay() - firstDay + 7) % 7;
+        const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+        // 5 or 6 rows depending on the month — a fixed 6 wastes a whole row
+        const weeks = Math.ceil((lead + daysInMonth) / 7);
+        const cellCount = weeks * 7;
+        const gridStart = new Date(viewYear, viewMonth, 1 - lead);
+        const gridEnd = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + cellCount);
+        const todayKey = dayKey(now);
+
+        grid.style.setProperty('--bc-cal-weeks', weeks);
+        grid.classList.toggle('bc-cal-no-anim', !animOn);
+        if (animOn) {
+          grid.style.animation = 'none';
+          void grid.offsetWidth;
+          grid.style.animation = '';
+        }
+
+        grid.textContent = '';
+        hostState.cells = [];
+        const cursor = new Date(gridStart);
+        for (let i = 0; i < cellCount; i++) {
+          const key = dayKey(cursor);
+          const inMonth = cursor.getMonth() === viewMonth;
+          const cell = document.createElement('div');
+          cell.className = 'bc-cal-day';
+
+          if (inMonth || showAdjacent) {
+            if (!inMonth) cell.classList.add('bc-cal-other');
+
+            // Weekend is always Sat/Sun regardless of the configured
+            // first_weekday — that setting only rotates the column order.
+            const dow = cursor.getDay();
+            if (dow === 0 || dow === 6) cell.classList.add('bc-cal-weekend');
+            if (key === todayKey) cell.classList.add('bc-cal-today');
+
+            const num = document.createElement('div');
+            num.className = 'bc-cal-num';
+            num.textContent = cursor.getDate();
+
+            const dots = document.createElement('div');
+            dots.className = 'bc-cal-dots';
+
+            cell.appendChild(num);
+            cell.appendChild(dots);
+            hostState.cells.push({ key, dots });
+          }
+
+          grid.appendChild(cell);
+          cursor.setDate(cursor.getDate() + 1);
+        }
+
+        const fetchKey = `${calRev}|${viewYear}-${viewMonth}`;
+        const ttl = 600000;
+        let entry = fetchMem[fetchKey];
+        if (!entry || (!entry.pending && (Date.now() - entry.ts) > ttl)) {
+          entry = fetchMem[fetchKey] = { ts: Date.now(), pending: true, days: null };
+          entry.promise = loadEvents(calendars, gridStart, gridEnd)
+            .then(days => { entry.days = days; entry.pending = false; entry.ts = Date.now(); return days; })
+            .catch(() => { entry.days = {}; entry.pending = false; return {}; });
+          pruneMemStore(fetchMem, 8);
+        }
+
+        if (entry.days) {
+          paintDots(entry.days);
+        } else {
+          const token = rev;
+          entry.promise.then(days => {
+            if (container?.isConnected && hostState.rev === token) paintDots(days);
+          });
+        }
+      };
+
+      hostState.redraw = draw;
+      draw();
+    })()}
+  editor:
+    - type: expandable
+      title: Calendars
+      icon: mdi:calendar-month
+      schema:
+        - name: calendars
+          label: Calendar entities
+          selector:
+            entity:
+              domain: calendar
+              multiple: true
+        - name: colors
+          label: Dot colours (comma separated, same order as the calendars above)
+          selector:
+            text: {}
+        - name: max_dots
+          label: Max dots per day
+          selector:
+            number:
+              min: 1
+              max: 6
+              mode: box
+    - type: expandable
+      title: Layout and styling
+      icon: mdi:palette
+      schema:
+        - name: card_layout
+          label: Card layout
+          selector:
+            select:
+              options:
+                - label: Default
+                  value: default
+                - label: Square card
+                  value: square
+        - name: first_weekday
+          label: First day of the week
+          selector:
+            select:
+              options:
+                - label: Auto (Home Assistant locale)
+                  value: auto
+                - label: Monday
+                  value: monday
+                - label: Sunday
+                  value: sunday
+                - label: Saturday
+                  value: saturday
+        - name: text_scale
+          label: Text scale
+          selector:
+            number:
+              min: 0.6
+              max: 1.6
+              step: 0.05
+              mode: slider
+        - name: today_color
+          label: Today circle color (hex, rgb(), or CSS var — blank for theme accent color)
+          selector:
+            text: {}
+        - name: today_text_color
+          label: Today number color (blank for theme default)
+          selector:
+            text: {}
+        - name: show_adjacent_days
+          label: Show previous/next month days
+          selector:
+            boolean: {}
+        - name: show_nav
+          label: Show month navigation arrows
+          selector:
+            boolean: {}
+        - name: disable_animations
+          label: Disable month fade animation
+          selector:
+            boolean: {}

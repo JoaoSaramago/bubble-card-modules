@@ -1,0 +1,864 @@
+clock_card:
+  name: Clock Card
+  version: v1.0.0
+  creator: "JoaoSaramago"
+  supported:
+    - button
+  description: |
+    Square digital clock card with hand-drawn digits — hours over minutes
+    (Apple Watch style) or side by side as "HH:MM". No system font is used
+    for the digits: each one is generated as SVG. Every stroke is a thick,
+    round-capped line (a "capsule") rather than a rectangle, so overlapping
+    strokes at a joint blend into one smooth, connected numeral instead of
+    showing separate blocky segments — and it can be as narrow or tall as
+    you like without ever distorting, unlike stretching a text font with a
+    CSS transform.
+    <br><br>
+    The digit "1" gets the classic top-left flag at 45°, descending from
+    the top of the stem, like a normal printed "1".
+    <br><br>
+    By default the narrowness auto-adjusts to the *actual* digits being
+    shown, not just a worst-case guess — so the row fills the full
+    available width (and height) every minute, whatever the time is,
+    instead of leaving empty space at the ends when the digits happen to
+    be narrower than "8". Each digit's cell is also sized to the exact
+    width its own strokes draw, so a "1" doesn't leave uneven, lopsided
+    gaps around it either.
+    <br><br>
+    Create a new Button card and set the options below. The card's own
+    entity is irrelevant — the clock runs off the browser's clock, so any
+    entity works.
+    <br><br>
+    <code-block><pre>
+    clock_card:
+        format: '24'
+        layout: inline
+        blink_colon: true
+        auto_digit_aspect: true
+        digit_thickness: 0.22
+        digit_gap: 0.16
+        card_layout: square
+        show_date: true
+        date_format: '{weekday}, {day} de {month}'
+        date_weight: 600
+    </pre></code-block>
+  code: |-
+    .bubble-button-container {
+      background: none;
+    }
+
+    .bubble-container::before {
+      display: none;
+    }
+
+    .bubble-container.bc-clock-card {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      contain: layout style paint;
+      container-type: inline-size;
+      container-name: bc-clock;
+    }
+
+    .bubble-container.bc-clock-card.bc-square-card {
+      aspect-ratio: 1 / 1 !important;
+      height: 100% !important;
+    }
+
+    .bc-clock-card .bubble-sub-button-container {
+      align-self: flex-start !important;
+    }
+
+    .bubble-wrapper.bc-clock-fixed-top {
+      align-items: flex-start !important;
+    }
+
+    .bubble-wrapper.bc-clock-fixed-top .bubble-content-container {
+      display: flex;
+      align-items: center;
+      align-self: flex-start;
+      overflow: hidden;
+      flex-grow: 1;
+      margin: 15px 0 0 4px;
+    }
+
+    /* Anchored to .bubble-container (the element with the square
+       aspect-ratio), not to .bubble-wrapper — the wrapper only wraps the
+       icon/name row and never spans the full card height. */
+    .bc-clock {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      padding: 20px;
+      pointer-events: none;
+      contain: layout style;
+    }
+
+    .bc-clock-row {
+      flex: 1 1 0;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+    }
+
+    .bc-clock-digit-cell,
+    .bc-clock-colon-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .bc-clock-colon-cell {
+      transition: opacity 0.1s ease;
+    }
+
+    .bc-clock-digit-cell svg,
+    .bc-clock-colon-cell svg {
+      display: block;
+    }
+
+    .bc-clock-date {
+      flex: 0 0 auto;
+      text-align: center;
+      font-size: calc(clamp(9px, 4.4cqw, 16px) * var(--bc-clock-date-scale, 1));
+      font-weight: var(--bc-clock-date-weight, 600);
+      letter-spacing: 0.02em;
+      color: var(--bc-clock-date-color, var(--secondary-text-color));
+      padding-top: 0.4em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .bc-clock-date.bc-clock-hidden {
+      display: none;
+    }
+
+    .bc-clock-ampm {
+      position: absolute;
+      right: 4cqw;
+      bottom: 2cqw;
+      font-size: 6cqw;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--secondary-text-color);
+      pointer-events: none;
+    }
+
+    .bc-clock-ampm.bc-clock-hidden {
+      display: none;
+    }
+
+    ${(() => {
+      const cfg = this.config.clock_stack || {};
+      const cardLayout = cfg.card_layout || 'default';
+      const format24 = String(cfg.format || '24') !== '12';
+      const showAmpm = cfg.show_ampm !== false;
+      const timeZone = String(cfg.time_zone || '').trim();
+      const showDate = cfg.show_date === true;
+      const dateFormatTemplate = String(cfg.date_format || '').trim() || '{weekday}, {day} de {month}';
+      const dateColor = String(cfg.date_color || '').trim();
+      const dateSize = Math.max(0.5, Math.min(2.5, Number(cfg.date_size) || 1));
+      const dateWeight = Math.max(100, Math.min(900, Number(cfg.date_weight) || 600));
+      const layout = cfg.layout === 'inline' ? 'inline' : 'stacked';
+
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      // Design proportions for the hand-drawn digits — the whole point of
+      // building our own "font" is that these can be tuned freely (very
+      // narrow/tall included) without ever distorting a stroke, because we
+      // compute each segment's exact rectangle rather than scaling glyphs.
+      const autoDigitAspect = cfg.auto_digit_aspect !== false;
+      const digitAspect = clamp(Number(cfg.digit_aspect) || 0.46, 0.2, 0.9);
+      const digitThickness = clamp(Number(cfg.digit_thickness) || 0.22, 0.1, 0.36);
+      const digitGap = clamp(Number(cfg.digit_gap) || 0.16, 0, 0.4);
+      const colonRatio = clamp(Number(cfg.colon_ratio) || 0.3, 0.1, 0.6);
+      const digitColor = String(cfg.digit_color || '').trim() || 'var(--primary-text-color)';
+      const blinkColon = cfg.blink_colon === true;
+
+      const ha = (typeof hass !== 'undefined' && hass) ? hass : this?.hass;
+      const baseLang = ha?.locale?.language || ha?.language || navigator.language || 'en';
+      const country = ha?.config?.country;
+      const lang = (baseLang.includes('-') || !country) ? baseLang : `${baseLang}-${country}`;
+
+      const moduleMem = window.__bcClockStack = window.__bcClockStack || {};
+      const hostStateMap = moduleMem.hostStateMap || (moduleMem.hostStateMap = new WeakMap());
+
+      // Seven-segment digit generator — each digit is built as a small set
+      // of rounded rectangles computed directly for the target pixel box,
+      // so the "font" always matches the space exactly with no distortion.
+      const DIGIT_SEGMENTS = moduleMem.digitSegments || (moduleMem.digitSegments = {
+        '0': ['a', 'b', 'c', 'd', 'e', 'f'],
+        '1': ['b', 'c'],
+        '2': ['a', 'b', 'g', 'e', 'd'],
+        '3': ['a', 'b', 'g', 'c', 'd'],
+        '4': ['f', 'g', 'b', 'c'],
+        '5': ['a', 'f', 'g', 'c', 'd'],
+        '6': ['a', 'f', 'g', 'e', 'c', 'd'],
+        '7': ['a', 'b', 'c'],
+        '8': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+        '9': ['a', 'b', 'c', 'd', 'f', 'g']
+      });
+
+      // Every segment is a thick, round-capped line (a "capsule") rather
+      // than a rounded rect. Capsules overlapping at a joint blend into one
+      // smooth blob with no visible seam or corner notch, unlike two
+      // independently-rounded rectangles meeting at a right angle.
+      const buildSegLines = (w, h, t) => {
+        const vLen = Math.max(1, (h - 3 * t) / 2);
+        // Round caps already reach t/2 past each line's own endpoint; this
+        // extra nudge overlaps the centerlines a little further into their
+        // neighbor's territory for a fuller, more fused joint.
+        const ov = t * 0.3;
+        const hx0 = t - ov;
+        const hx1 = w - t + ov;
+        return {
+          a: { x1: hx0, y1: t / 2, x2: hx1, y2: t / 2 },
+          g: { x1: hx0, y1: h / 2, x2: hx1, y2: h / 2 },
+          d: { x1: hx0, y1: h - t / 2, x2: hx1, y2: h - t / 2 },
+          f: { x1: t / 2, y1: t - ov, x2: t / 2, y2: t + vLen + ov },
+          e: { x1: t / 2, y1: h / 2 + t / 2 - ov, x2: t / 2, y2: h / 2 + t / 2 + vLen + ov },
+          b: { x1: w - t / 2, y1: t - ov, x2: w - t / 2, y2: t + vLen + ov },
+          c: { x1: w - t / 2, y1: h / 2 + t / 2 - ov, x2: w - t / 2, y2: h / 2 + t / 2 + vLen + ov }
+        };
+      };
+
+      const getDigitParts = (ch, w, h, t) => {
+        const segs = buildSegLines(w, h, t);
+        const active = DIGIT_SEGMENTS[ch] || [];
+        const parts = active.map(k => Object.assign({ t }, segs[k]));
+        if (ch === '1') {
+          // The classic top-left flag/serif: the apex (highest point of
+          // the numeral) sits at the top of the stem, on the right; the
+          // flag descends at 45° down and to the left from there — half
+          // the length of a full-width run, for a daintier, more natural
+          // proportion.
+          const stemX = w - t / 2;
+          const apexY = t * 0.5;
+          const run = Math.min(stemX, h - apexY) / 2;
+          parts.push({ x1: stemX - run, y1: apexY + run, x2: stemX, y2: apexY, t });
+        }
+        return parts;
+      };
+
+      const getInkRangeX = parts => {
+        let minX = Infinity, maxX = -Infinity;
+        parts.forEach(p => {
+          const half = p.t / 2;
+          minX = Math.min(minX, p.x1 - half, p.x2 - half);
+          maxX = Math.max(maxX, p.x1 + half, p.x2 + half);
+        });
+        return { minX: isFinite(minX) ? minX : 0, maxX: isFinite(maxX) ? maxX : 0 };
+      };
+
+      // Ink width only, no markup — used to measure how much horizontal
+      // room the *actual* digits displayed need, before deciding the final
+      // render size.
+      const measureInkWidth = (ch, w, h, t) => {
+        const { minX, maxX } = getInkRangeX(getDigitParts(ch, w, h, t));
+        return Math.max(t, maxX - minX);
+      };
+
+      const digitSvgMarkup = (ch, w, h, t, color) => {
+        const parts = getDigitParts(ch, w, h, t);
+
+        // Crop the viewBox to the ink's actual horizontal extent instead of
+        // the nominal cell width — a "1" only needs the width its stem (and
+        // short flag) actually draw. The digit-cell's CSS width is then set
+        // to match, so a narrow "1" doesn't leave invisible reserved space
+        // that made the gaps around it look inconsistent with other digits.
+        // (Vertically every digit's ink is already symmetric around h/2 by
+        // construction, so no matching vertical crop/offset is needed.)
+        const { minX, maxX } = getInkRangeX(parts);
+        const inkWidth = Math.max(t, maxX - minX);
+        const offsetX = -minX;
+
+        const shapes = parts.map(p =>
+          `<line x1="${(p.x1 + offsetX).toFixed(2)}" y1="${p.y1.toFixed(2)}" x2="${(p.x2 + offsetX).toFixed(2)}" y2="${p.y2.toFixed(2)}" stroke="${color}" stroke-width="${p.t.toFixed(2)}" stroke-linecap="round"/>`
+        ).join('');
+
+        const svg = `<svg viewBox="0 0 ${inkWidth.toFixed(2)} ${h.toFixed(2)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">${shapes}</svg>`;
+        return { svg, inkWidth };
+      };
+
+      const colonSvgMarkup = (w, h, t, color) => {
+        const r = (t * 0.58).toFixed(2);
+        const cx = (w / 2).toFixed(2);
+        const cy1 = (h * 0.28).toFixed(2);
+        const cy2 = (h * 0.60).toFixed(2);
+        return `<svg viewBox="0 0 ${w.toFixed(2)} ${h.toFixed(2)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">` +
+          `<circle cx="${cx}" cy="${cy1}" r="${r}" fill="${color}"/>` +
+          `<circle cx="${cx}" cy="${cy2}" r="${r}" fill="${color}"/>` +
+          `</svg>`;
+      };
+
+      const getHostState = target => {
+        if (!target) return null;
+        let record = hostStateMap.get(target);
+        if (!record) {
+          record = {};
+          hostStateMap.set(target, record);
+        }
+        return record;
+      };
+
+      // Cache this.elements once per render call
+      const elements = this?.elements;
+      const wrapper = elements?.cardWrapper || card;
+      const container =
+        elements?.cardContainer ||
+        wrapper?.closest?.('.bubble-container') ||
+        wrapper;
+      if (!container) return;
+
+      const hostState = getHostState(container);
+
+      container.classList.add('bc-clock-card');
+      if (cardLayout === 'square') {
+        container.classList.add('bc-square-card');
+      } else {
+        container.classList.remove('bc-square-card');
+      }
+      wrapper?.classList?.add('bc-clock-fixed-top');
+
+      try {
+        const pos = getComputedStyle(container).position;
+        if (!pos || pos === 'static') container.style.position = 'relative';
+      } catch {}
+
+      const cleanupHostResources = () => {
+        if (!hostState) return;
+        if (hostState.resizeObserver) {
+          try { hostState.resizeObserver.disconnect(); } catch {}
+          hostState.resizeObserver = null;
+        }
+        if (hostState.parentObserver) {
+          hostState.parentObserver.disconnect();
+          hostState.parentObserver = null;
+        }
+        hostState.parentNode = null;
+        if (hostState.detachTimeout) {
+          clearTimeout(hostState.detachTimeout);
+          hostState.detachTimeout = null;
+        }
+        if (hostState.tickTimeout) {
+          clearTimeout(hostState.tickTimeout);
+          hostState.tickTimeout = null;
+        }
+        if (hostState.blinkTimeout) {
+          clearTimeout(hostState.blinkTimeout);
+          hostState.blinkTimeout = null;
+        }
+        if (hostState.blinkRestoreTimeout) {
+          clearTimeout(hostState.blinkRestoreTimeout);
+          hostState.blinkRestoreTimeout = null;
+        }
+        hostState.domRefs = null;
+        hostState.headerElms = null;
+        hostState.updateTime = null;
+        hostState.relayout = null;
+      };
+
+      const scheduleDetachPoll = () => {
+        if (!hostState || hostState.detachTimeout) return;
+        hostState.detachTimeout = setTimeout(() => {
+          hostState.detachTimeout = null;
+          if (!container?.isConnected) {
+            cleanupHostResources();
+            return;
+          }
+          scheduleDetachPoll();
+        }, 60000);
+      };
+
+      const watchHostParent = () => {
+        if (!hostState || !container?.parentNode) return;
+        if (hostState.parentObserver && hostState.parentNode === container.parentNode) return;
+        if (hostState.parentObserver) {
+          hostState.parentObserver.disconnect();
+          hostState.parentObserver = null;
+        }
+        hostState.parentNode = container.parentNode;
+        const mo = new MutationObserver(records => {
+          if (!container?.isConnected) {
+            cleanupHostResources();
+            return;
+          }
+          for (const record of records) {
+            for (const removed of record.removedNodes) {
+              if (removed === container) {
+                cleanupHostResources();
+                return;
+              }
+            }
+          }
+        });
+        mo.observe(container.parentNode, { childList: true });
+        hostState.parentObserver = mo;
+      };
+
+      watchHostParent();
+      scheduleDetachPoll();
+
+      // Header elements live in the wrapper; measure them against the
+      // container so the clock starts below whatever icon/name/state shows.
+      const positionRoot = () => {
+        const root = hostState?.domRefs?.root;
+        if (!root) return;
+        let headerBottom = 0;
+        try {
+          const containerRect = container.getBoundingClientRect();
+          for (const elm of (hostState.headerElms || [])) {
+            if (elm.offsetParent !== null) {
+              const rect = elm.getBoundingClientRect();
+              const bottom = rect.bottom - containerRect.top;
+              if (rect.height > 0 && bottom > headerBottom) headerBottom = bottom;
+            }
+          }
+        } catch {}
+        root.style.top = headerBottom > 0 ? `${headerBottom + 6}px` : '0px';
+      };
+
+      const rev = `${cardLayout}|${format24}|${showAmpm}|${timeZone}|${showDate}|${dateFormatTemplate}|${dateColor}|${dateSize}|${dateWeight}|${layout}|${lang}|${autoDigitAspect}|${digitAspect}|${digitThickness}|${digitGap}|${colonRatio}|${digitColor}|${blinkColon}`;
+
+      let root = container.querySelector(':scope > .bc-clock');
+      if (root && hostState.builtLayout !== layout) {
+        root.remove();
+        root = null;
+      }
+      const isStale = hostState.rev !== rev || !root;
+      hostState.rev = rev;
+
+      if (!root) {
+        root = document.createElement('div');
+        root.className = 'bc-clock';
+        root.innerHTML = layout === 'inline'
+          ? `
+          <div class="bc-clock-row">
+            <span class="bc-clock-digit-cell"></span><span class="bc-clock-digit-cell"></span>
+            <span class="bc-clock-colon-cell"></span>
+            <span class="bc-clock-digit-cell"></span><span class="bc-clock-digit-cell"></span>
+          </div>
+          <div class="bc-clock-date"></div>
+          <div class="bc-clock-ampm"></div>
+        `
+          : `
+          <div class="bc-clock-row"><span class="bc-clock-digit-cell"></span><span class="bc-clock-digit-cell"></span></div>
+          <div class="bc-clock-row"><span class="bc-clock-digit-cell"></span><span class="bc-clock-digit-cell"></span></div>
+          <div class="bc-clock-date"></div>
+          <div class="bc-clock-ampm"></div>
+        `;
+        container.appendChild(root);
+        hostState.builtLayout = layout;
+
+        // Invalidate cached refs after DOM rebuild
+        hostState.domRefs = null;
+        hostState.headerElms = null;
+      }
+
+      // Cache querySelector results in hostState — cleared on DOM rebuild above
+      if (!hostState.domRefs || hostState.domRefs.root !== root) {
+        const rows = root.querySelectorAll(':scope > .bc-clock-row');
+        if (layout === 'inline') {
+          const cells = rows[0].querySelectorAll('.bc-clock-digit-cell');
+          hostState.domRefs = {
+            root,
+            timeRow: rows[0],
+            hourCells: [cells[0], cells[1]],
+            minuteCells: [cells[2], cells[3]],
+            colonCell: rows[0].querySelector('.bc-clock-colon-cell'),
+            date: root.querySelector('.bc-clock-date'),
+            ampm: root.querySelector('.bc-clock-ampm')
+          };
+        } else {
+          hostState.domRefs = {
+            root,
+            hoursRow: rows[0],
+            minutesRow: rows[1],
+            hourCells: [...rows[0].querySelectorAll('.bc-clock-digit-cell')],
+            minuteCells: [...rows[1].querySelectorAll('.bc-clock-digit-cell')],
+            date: root.querySelector('.bc-clock-date'),
+            ampm: root.querySelector('.bc-clock-ampm')
+          };
+        }
+      }
+      const refs = hostState.domRefs;
+
+      if (!hostState.headerElms) {
+        hostState.headerElms = [elements?.iconContainer, elements?.name, elements?.state].filter(Boolean);
+      }
+
+      // A brief flash once a second (visible → quick dip → visible), not a
+      // 50/50 on-second/off-second alternation.
+      const BLINK_FLASH_MS = 120;
+      const startColonBlink = () => {
+        const tick = () => {
+          const now = new Date();
+          if (refs.colonCell) {
+            refs.colonCell.style.opacity = '0';
+            if (hostState.blinkRestoreTimeout) clearTimeout(hostState.blinkRestoreTimeout);
+            hostState.blinkRestoreTimeout = setTimeout(() => {
+              if (refs.colonCell) refs.colonCell.style.opacity = '1';
+            }, BLINK_FLASH_MS);
+          }
+          hostState.blinkTimeout = setTimeout(tick, 1000 - now.getMilliseconds());
+        };
+        tick();
+      };
+
+      if (isStale) {
+        root.style.setProperty('--bc-clock-date-color', dateColor || 'var(--secondary-text-color)');
+        root.style.setProperty('--bc-clock-date-scale', dateSize);
+        root.style.setProperty('--bc-clock-date-weight', dateWeight);
+        refs.ampm.classList.toggle('bc-clock-hidden', format24 || !showAmpm);
+        refs.date.classList.toggle('bc-clock-hidden', !showDate);
+
+        if (hostState.blinkTimeout) {
+          clearTimeout(hostState.blinkTimeout);
+          hostState.blinkTimeout = null;
+        }
+        if (hostState.blinkRestoreTimeout) {
+          clearTimeout(hostState.blinkRestoreTimeout);
+          hostState.blinkRestoreTimeout = null;
+        }
+        if (blinkColon && layout === 'inline') {
+          startColonBlink();
+        } else if (refs.colonCell) {
+          refs.colonCell.style.opacity = '1';
+        }
+      }
+
+      // Solves directly for the digit box that fills a row: start at full
+      // available height, then (with auto narrowness on) correct the
+      // design's own aspect ratio — not just a uniform post-scale — until
+      // the *actual* digits shown reach the available width too. Redesigning
+      // the aspect this way is not distortion (every stroke stays
+      // proportional to the new w/h/t, same as any other narrowness value);
+      // a uniform scale-up alone can't do this once height is maxed out,
+      // since that leaves no headroom to grow further.
+      const computeFitForRow = (rowRect, chars, gapCount, colonR, seedAspect) => {
+        const availW = rowRect.width * 0.97;
+        const availH = rowRect.height * 0.97;
+        if (!availW || !availH) return null;
+        let aspect = clamp(seedAspect, 0.15, 1.3);
+        let h = availH, w, t, gap, colonW, contentW;
+        const recompute = () => {
+          w = h * aspect;
+          t = Math.min(w * digitThickness, h / 3.2);
+          gap = w * digitGap;
+          colonW = colonR != null ? w * colonR : 0;
+          const inkSum = chars.reduce((sum, ch) => sum + measureInkWidth(ch, w, h, t), 0);
+          contentW = inkSum + colonW + gap * gapCount;
+        };
+        recompute();
+        if (autoDigitAspect && contentW > 0) {
+          // A digit's ink width isn't perfectly linear in aspect (the
+          // stroke-thickness clamp bends it slightly), so one correction
+          // gets close and a second tightens it further.
+          for (let i = 0; i < 2; i++) {
+            aspect = clamp(aspect * (availW / contentW), 0.15, 1.3);
+            recompute();
+          }
+        }
+        // Safety net: never overflow, even if the aspect clamp above
+        // prevented a perfect correction (e.g. an unusually wide row with
+        // only "1"s in it).
+        if (contentW > availW) {
+          const safety = availW / contentW;
+          h *= safety; w *= safety; t *= safety; gap *= safety; colonW *= safety;
+        }
+        return { h, w, t, gap, colonW };
+      };
+
+      const relayout = () => {
+        // The real geometry solve needs to know which digits are actually
+        // showing, so it lives in updateTime(); this just forces it to
+        // run again on the next call, even if the digits themselves
+        // haven't changed (e.g. after a resize or a config edit).
+        hostState.lastFitKey = null;
+      };
+      hostState.relayout = relayout;
+
+      if (hostState && !hostState.resizeObserver) {
+        const ro = new ResizeObserver(() => {
+          positionRoot();
+          hostState.relayout?.();
+          hostState.updateTime?.();
+        });
+        try { ro.observe(container); } catch {}
+        hostState.resizeObserver = ro;
+      }
+
+      const readParts = () => {
+        const now = new Date();
+        let h, m;
+        if (timeZone) {
+          try {
+            const parts = new Intl.DateTimeFormat('en-US', {
+              timeZone,
+              hour12: false,
+              hour: '2-digit',
+              minute: '2-digit'
+            }).formatToParts(now);
+            h = Number(parts.find(p => p.type === 'hour')?.value);
+            m = Number(parts.find(p => p.type === 'minute')?.value);
+          } catch {
+            h = now.getHours();
+            m = now.getMinutes();
+          }
+        } else {
+          h = now.getHours();
+          m = now.getMinutes();
+        }
+        if (isNaN(h)) h = now.getHours();
+        if (isNaN(m)) m = now.getMinutes();
+
+        let ampmLabel = '';
+        if (!format24) {
+          ampmLabel = h >= 12 ? 'PM' : 'AM';
+          h = h % 12;
+          if (h === 0) h = 12;
+        }
+        return { hh: String(h).padStart(2, '0'), mm: String(m).padStart(2, '0'), ampmLabel };
+      };
+
+      const formatDateText = now => {
+        try {
+          // Portuguese long weekday names are e.g. "quinta-feira" — strip
+          // the "-feira" suffix to match the requested "quinta" style.
+          // Harmless no-op for other languages, which never contain it.
+          const weekday = new Intl.DateTimeFormat(lang, { weekday: 'long' })
+            .format(now)
+            .replace(/-feira$/i, '');
+          const monthLong = new Intl.DateTimeFormat(lang, { month: 'long' }).format(now);
+          const month = new Intl.DateTimeFormat(lang, { month: 'short' })
+            .format(now)
+            .replace(/\.$/, '');
+          return dateFormatTemplate
+            .replace('{weekday}', weekday)
+            .replace('{monthLong}', monthLong)
+            .replace('{month}', month)
+            .replace('{day}', now.getDate())
+            .replace('{year}', now.getFullYear());
+        } catch {
+          return '';
+        }
+      };
+
+      const renderDigitCell = (cell, ch, w, h, t) => {
+        const { svg, inkWidth } = digitSvgMarkup(ch, w, h, t, digitColor);
+        cell.style.width = `${inkWidth}px`;
+        cell.style.height = `${h}px`;
+        cell.innerHTML = svg;
+      };
+
+      const updateTime = () => {
+        const { hh, mm, ampmLabel } = readParts();
+        const fitKey = `${hh}|${mm}`;
+        if (hostState.lastFitKey !== fitKey) {
+          hostState.lastFitKey = fitKey;
+          // A reasonable starting aspect for the correction loop; only
+          // matters when auto narrowness is on, since manual mode uses
+          // digitAspect as-is (see computeFitForRow).
+          const seedAspect = digitAspect;
+
+          if (layout === 'inline') {
+            const rowRect = refs.timeRow.getBoundingClientRect();
+            const chars = [hh[0], hh[1], mm[0], mm[1]];
+            const fit = computeFitForRow(rowRect, chars, 4, colonRatio, seedAspect);
+            if (fit) {
+              const { h, w, t, gap, colonW } = fit;
+              refs.timeRow.style.gap = `${gap}px`;
+              renderDigitCell(refs.hourCells[0], hh[0], w, h, t);
+              renderDigitCell(refs.hourCells[1], hh[1], w, h, t);
+              renderDigitCell(refs.minuteCells[0], mm[0], w, h, t);
+              renderDigitCell(refs.minuteCells[1], mm[1], w, h, t);
+              refs.colonCell.style.width = `${colonW}px`;
+              refs.colonCell.style.height = `${h}px`;
+              refs.colonCell.innerHTML = colonSvgMarkup(colonW, h, t, digitColor);
+            }
+          } else {
+            const hoursRect = refs.hoursRow.getBoundingClientRect();
+            const minutesRect = refs.minutesRow.getBoundingClientRect();
+            const hoursFit = computeFitForRow(hoursRect, [hh[0], hh[1]], 1, null, seedAspect);
+            const minutesFit = computeFitForRow(minutesRect, [mm[0], mm[1]], 1, null, seedAspect);
+            if (hoursFit && minutesFit) {
+              // Both rows must render at the same digit size. The row that
+              // solved to a narrower digit is the one whose content needed
+              // less width to fill (e.g. more "8"-like digits) — sharing
+              // that size guarantees neither row overflows; the other row
+              // (with naturally narrower digits) just ends up with a touch
+              // of its own slack, which is unavoidable once both rows must
+              // match.
+              const shared = hoursFit.w <= minutesFit.w ? hoursFit : minutesFit;
+              const { h, w, t, gap } = shared;
+              refs.hoursRow.style.gap = `${gap}px`;
+              refs.minutesRow.style.gap = `${gap}px`;
+              renderDigitCell(refs.hourCells[0], hh[0], w, h, t);
+              renderDigitCell(refs.hourCells[1], hh[1], w, h, t);
+              renderDigitCell(refs.minuteCells[0], mm[0], w, h, t);
+              renderDigitCell(refs.minuteCells[1], mm[1], w, h, t);
+            }
+          }
+        }
+        if (!format24 && showAmpm && refs.ampm.textContent !== ampmLabel) {
+          refs.ampm.textContent = ampmLabel;
+        }
+        if (showDate) {
+          const dateText = formatDateText(new Date());
+          if (refs.date.textContent !== dateText) refs.date.textContent = dateText;
+        }
+      };
+      hostState.updateTime = updateTime;
+
+      requestAnimationFrame(() => {
+        positionRoot();
+        if (isStale) relayout();
+        updateTime();
+      });
+
+      // Reschedule to the next minute boundary rather than a fixed 1s/60s
+      // interval, so the digits flip right as the real minute changes.
+      const scheduleTick = () => {
+        if (hostState.tickTimeout) clearTimeout(hostState.tickTimeout);
+        const now = new Date();
+        const delay = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50;
+        hostState.tickTimeout = setTimeout(() => {
+          if (!container?.isConnected) {
+            cleanupHostResources();
+            return;
+          }
+          hostState.updateTime?.();
+          scheduleTick();
+        }, delay);
+      };
+      if (!hostState.tickTimeout) scheduleTick();
+    })()}
+  editor:
+    - type: expandable
+      title: Clock
+      icon: mdi:clock-outline
+      schema:
+        - name: format
+          label: Time format
+          selector:
+            select:
+              options:
+                - label: 24-hour
+                  value: '24'
+                - label: 12-hour
+                  value: '12'
+        - name: show_ampm
+          label: Show AM/PM (12-hour format only)
+          selector:
+            boolean: {}
+        - name: time_zone
+          label: Time zone (IANA, e.g. Europe/Lisbon — blank for local)
+          selector:
+            text: {}
+        - name: show_date
+          label: Show date
+          selector:
+            boolean: {}
+        - name: date_format
+          label: Date format (tokens {weekday} {day} {month} {monthLong} {year} — blank for "quinta, 16 de jul")
+          selector:
+            text: {}
+        - name: date_color
+          label: Date color (blank for theme default)
+          selector:
+            text: {}
+        - name: date_size
+          label: Date text size
+          selector:
+            number:
+              min: 0.5
+              max: 2.5
+              step: 0.05
+              mode: slider
+        - name: date_weight
+          label: Date font weight
+          selector:
+            number:
+              min: 100
+              max: 900
+              step: 50
+              mode: slider
+    - type: expandable
+      title: Digit shape
+      icon: mdi:shape-outline
+      schema:
+        - name: layout
+          label: Time layout
+          selector:
+            select:
+              options:
+                - label: Stacked (Apple Watch style)
+                  value: stacked
+                - label: Side by side (HH:MM)
+                  value: inline
+        - name: auto_digit_aspect
+          label: Auto narrowness (fills width and height exactly, no leftover margin)
+          selector:
+            boolean: {}
+        - name: digit_aspect
+          label: Digit narrowness (manual — only used when Auto is off)
+          selector:
+            number:
+              min: 0.2
+              max: 0.9
+              step: 0.02
+              mode: slider
+        - name: digit_thickness
+          label: Stroke thickness (fraction of digit width)
+          selector:
+            number:
+              min: 0.1
+              max: 0.36
+              step: 0.01
+              mode: slider
+        - name: digit_gap
+          label: Gap between digits (fraction of digit width)
+          selector:
+            number:
+              min: 0
+              max: 0.4
+              step: 0.02
+              mode: slider
+        - name: colon_ratio
+          label: Colon width (side-by-side layout only, fraction of digit width)
+          selector:
+            number:
+              min: 0.1
+              max: 0.6
+              step: 0.02
+              mode: slider
+        - name: blink_colon
+          label: Blink the colon every second (side-by-side layout only)
+          selector:
+            boolean: {}
+        - name: digit_color
+          label: Digit color (blank for theme default)
+          selector:
+            text: {}
+    - type: expandable
+      title: Layout and styling
+      icon: mdi:palette
+      schema:
+        - name: card_layout
+          label: Card layout
+          selector:
+            select:
+              options:
+                - label: Default
+                  value: default
+                - label: Square card
+                  value: square
